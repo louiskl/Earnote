@@ -28,7 +28,14 @@ struct AppleSpeechTranscriber: Transcriber {
                                             attributeOptions: [.audioTimeRange])
         #if os(iOS)
         // Auf iOS muss eine App ihre Sprachen reservieren, bevor sie das Sprachmodell laden darf
-        _ = try await AssetInventory.reserve(locale: locale)
+        // Schlägt fehl, wenn das Gerät schon die Höchstzahl an Sprachen reserviert hat:
+        // dann ältere Reservierungen dieser App freigeben und noch einmal versuchen.
+        if try await !AssetInventory.reserve(locale: locale) {
+            for old in await AssetInventory.reservedLocales { _ = await AssetInventory.release(reservedLocale: old) }
+            guard try await AssetInventory.reserve(locale: locale) else {
+                throw TranscriptionError.unavailable(String(localized: "Die Spracherkennung für diese Sprache konnte nicht eingerichtet werden. Bitte das iPhone neu starten und es dann erneut versuchen."))
+            }
+        }
         #endif
         if let request = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
             Log.info("Lade Apple-Sprachmodell für \(locale.identifier) …")
